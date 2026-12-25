@@ -9,7 +9,7 @@ addEventListener('beforeinstallprompt', e => {
 });
 addEventListener('appinstalled', () => { $('install').hidden = true; });
 
-const picker = el('input', { type: 'file', accept: '.json,application/json', hidden: true });
+const picker = el('input', { type: 'file', hidden: true }) /* no accept filter: some phones grey out .json files */;
 const loadBtn = el('button', { textContent: '곡 파일 불러오기', onclick: () => picker.click() });
 $('addBtn').before(loadBtn, picker);
 
@@ -32,6 +32,6 @@ picker.onchange = async () => {
     }
     $('status').textContent = data.songs.length + '곡을 불러왔습니다.';
   } catch (e) {
-    $('status').textContent = '불러오지 못했습니다. 악보편집기에서 만든 곡 파일인지 확인해 주세요.';
+    $('status').textContent = '불러오지 못했습니다. 악보편집기에서 만든 곡 파일인지 확인해 주세요. (' + (e.message || e.name) + ')';
   }
 };
