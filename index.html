@@ -168,6 +168,10 @@ label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
 <script src="https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="cloud.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -214,6 +218,9 @@ async function localStore() {
   };
   return {
     watch(cb) { notify = cb; load(); },
+    stop() { notify = () => {}; },
+    all: () => run('songs', 'readonly', s => s.getAll()),
+    file: id => run('files', 'readonly', s => s.get(id)),
     async put(id, data) { await run('songs', 'readwrite', s => s.put({ ...data, id }, id)); await load(); },
     async remove(song) {
       await run('songs', 'readwrite', s => s.delete(song.id));
@@ -656,15 +663,31 @@ new ResizeObserver(([entry]) => {
   redraw = setTimeout(() => { if ($('score').classList.contains('open')) { stopScore(); draw(); } }, 200);
 }).observe($('paper'));
 
+function follow(next, note) {
+  store?.stop?.();
+  store = next; songs = [];
+  next.watch(list => {
+    if (store !== next) return;
+    songs = list; render(); $('addBtn').disabled = false;
+    $('status').textContent += note;
+  }, () => $('status').textContent = '악보 목록을 불러오지 못했습니다. 허용된 구글 계정인지 확인해 주세요.');
+}
 (async () => {
-  let local = false;
   try {
-    store = await cloudStore();
-    if (!store) { store = await localStore(); local = true; }
-    store.watch(list => {
-      songs = list; render(); $('addBtn').disabled = false;
-      if (local) $('status').textContent += ' (이 기기의 브라우저에만 저장됩니다)';
-    }, () => $('status').textContent = '악보 목록을 불러오지 못했습니다. 새로고침해 주세요.');
+    const claude = await cloudStore();
+    if (claude) return follow(claude, '');
+    const local = await localStore();
+    watchLogin(async user => {
+      if (!user) return follow(local, ' (이 기기의 브라우저에만 저장됩니다)');
+      const cloud = firebaseStore(user.uid);
+      follow(cloud, ' (구글 계정에 저장됩니다)');
+      try {
+        const n = await cloud.copyFrom(local);
+        if (n) $('status').textContent = '이 기기의 ' + n + '곡을 구글 계정에 올렸습니다.';
+      } catch (e) {
+        $('status').textContent = '이 기기의 곡을 올리지 못했습니다. 곡은 그대로 있습니다. (' + (e.code || e.message) + ')';
+      }
+    }, t => $('status').textContent = t);
   } catch (e) {
     $('status').textContent = '저장 공간을 열 수 없습니다. 브라우저의 사생활 보호 모드를 끄고 새로고침해 주세요.';
   }
