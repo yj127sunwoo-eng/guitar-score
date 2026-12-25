@@ -8,7 +8,7 @@
 
 ## 파일
 - `index.html` 앱 본체. 여기를 직접 고친다.
-- `phone.js` 설치 버튼, 곡 파일 불러오기
+- `phone.js` 설치 버튼, 오프라인 등록
 - `sw.js` 오프라인 사용. 바깥 라이브러리 목록을 바꾸면 `CACHE` 이름을 올린다.
 - `manifest.webmanifest`, `icon-*.png` 설치 정보와 아이콘
 
