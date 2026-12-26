@@ -8,7 +8,35 @@ const FIREBASE = {
   messagingSenderId: '1057164831307',
   appId: '1:1057164831307:web:c72bf495a7f51ccce7bbce'
 };
+/* AI conversion (Firebase AI Logic). App Check with this public reCAPTCHA key keeps others off the quota. */
+const RECAPTCHA_KEY = '6LeXFFEuAAAAAAipk6XvgwaEnix982mI4cowDfUJ';
+const MODEL = 'gemini-3.8-flash';
 const CHUNK = 900000; /* a Firestore document holds at most 1 MiB, so photos are split */
+
+/* Same call shape as the Claude version the app already uses: ai(prompt, {images}) and ai.limits(). */
+function geminiAI() {
+  let model = null;
+  const load = async () => {
+    const base = 'https://www.gstatic.com/firebasejs/13.5.1/firebase-';
+    const [app, check, ai] = await Promise.all(['app', 'app-check', 'ai'].map(n => import(base + n + '.js')));
+    const own = app.initializeApp(FIREBASE, 'ai');
+    check.initializeAppCheck(own, { provider: new check.ReCaptchaEnterpriseProvider(RECAPTCHA_KEY), isTokenAutoRefreshEnabled: true });
+    return ai.getGenerativeModel(ai.getAI(own, { backend: new ai.GoogleAIBackend() }), { model: MODEL });
+  };
+  const part = blob => new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok({ inlineData: { mimeType: blob.type, data: r.result.split(',')[1] } });
+    r.onerror = () => no(r.error);
+    r.readAsDataURL(blob);
+  });
+  const run = async (prompt, { images }) => {
+    model ??= load().catch(e => { model = null; throw e; });
+    const { response } = await (await model).generateContent([prompt, ...await Promise.all(images.map(part))]);
+    return { text: response.text(), truncated: response.candidates?.[0]?.finishReason === 'MAX_TOKENS' };
+  };
+  run.limits = async () => ({ images: { maxCount: 8 } });
+  return run;
+}
 
 function firebaseStore(uid) {
   const fs = firebase.firestore(), root = fs.collection('users').doc(uid);

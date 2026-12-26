@@ -676,8 +676,9 @@ function follow(next, note) {
   try {
     const claude = await cloudStore();
     if (claude) return follow(claude, '');
-    const local = await localStore();
+    const local = await localStore(), gemini = geminiAI();
     watchLogin(async user => {
+      ai = user ? gemini : null; $('convert').hidden = !user; /* photo to notes needs sign-in */
       if (!user) return follow(local, ' (이 기기의 브라우저에만 저장됩니다)');
       const cloud = firebaseStore(user.uid);
       follow(cloud, ' (구글 계정에 저장됩니다)');

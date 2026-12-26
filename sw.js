@@ -18,6 +18,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith('http')) return;
   const url = new URL(e.request.url), own = url.origin === location.origin;
   if (!own && !LIBS.includes(url.hostname)) return;
+  if (url.hostname === 'www.gstatic.com' && !url.pathname.startsWith('/firebasejs/')) return; /* reCAPTCHA stays uncached */
   const save = res => {
     if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return res;
