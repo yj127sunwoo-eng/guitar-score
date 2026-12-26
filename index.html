@@ -589,12 +589,22 @@ function pluck(midi, at, len) {
   g.gain.setValueAtTime(.26, at); g.gain.setTargetAtTime(0, damp, .12); /* the next finger stops the string gently */
   src.connect(g).connect(guitar); src.start(at); src.stop(damp + .7); voices.push(src);
 }
+/* Harmonics sound higher than written: "arm.7" / "arm.12" beside a note names the fret, and a line
+   ending in "% 8va" (ABC comment) is played with octave harmonics. */
+function harmonic(n) {
+  if (!(n.endChar > n.startChar)) return 0; /* some notes, such as ones after a grace note, carry no place in the text */
+  const from = scoreText.lastIndexOf('\n', n.endChar - 1) + 1, to = scoreText.indexOf('\n', from);
+  const fret = scoreText.slice(Math.max(from, n.startChar), n.endChar).match(/arm\.(5|7|12)/)?.[1];
+  if (fret) return { 5: 24, 7: 19, 12: 12 }[fret];
+  return /%\s*8va/.test(scoreText.slice(from, to < 0 ? undefined : to)) ? 12 : 0;
+}
 function playScore() {
   stopScore();
   audio ??= new AudioContext(); audio.resume();
   const bpm = Math.max(30, Math.min(200, +$('sbpm').value || 80)); $('sbpm').value = bpm;
   const notes = tune.setUpAudio().tracks.flat().filter(n => n.cmd === 'note');
   guitar ??= guitarBody();
+  notes.forEach(n => n.pitch += harmonic(n));
   notes.forEach(n => stringTone(n.pitch)); /* build the strings before the clock starts */
   const whole = 240 / bpm, start = audio.currentTime + .1;
   let end = 0;
