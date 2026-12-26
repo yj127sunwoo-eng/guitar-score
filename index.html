@@ -577,6 +577,7 @@ Every measure must add up to the time signature. Do not invent measures. After a
 async function convert() {
   const blob = c => new Promise(ok => c.toBlob(ok, 'image/jpeg', .9));
   setBusy(true); $('convert').disabled = true; $('edMsg').textContent = '악보를 읽는 중입니다. 몇 분 걸릴 수 있습니다.';
+  $('edMsg').scrollIntoView({ block: 'nearest' });
   try {
     const pages = editing ? await Promise.all(editing.pages.map(async id => {
       const img = new Image(); img.src = store.url(id); await img.decode(); return fit(img, img.naturalWidth, img.naturalHeight);
@@ -585,7 +586,8 @@ async function convert() {
     const { images } = await ai.limits();
     const max = images?.maxCount || images?.max || 4;
     if (pages.length > max) throw new Error('한 번에 ' + max + '장까지 변환할 수 있습니다');
-    const r = await ai(PROMPT, { images: await Promise.all(pages.map(blob)), modelTier: 'complex', cache: false });
+    const r = await ai(PROMPT, { images: await Promise.all(pages.map(blob)), modelTier: 'complex', cache: false,
+      onText: t => $('edMsg').textContent = '악보를 받아 적는 중입니다. (' + t.length + '자)' });
     $('abc').value = r.text.replace(/^```.*$/gm, '').trim();
     $('edMsg').textContent = (r.truncated ? '결과가 길어 뒷부분이 잘렸습니다. 장 수를 줄여 다시 해 보세요. ' : '') + '변환했습니다. 미리보기로 원본과 비교한 뒤 저장해 주세요.';
   } catch (e) {

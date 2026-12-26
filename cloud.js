@@ -21,7 +21,9 @@ function geminiAI() {
     const [app, check, ai] = await Promise.all(['app', 'app-check', 'ai'].map(n => import(base + n + '.js')));
     const own = app.initializeApp(FIREBASE, 'ai');
     check.initializeAppCheck(own, { provider: new check.ReCaptchaEnterpriseProvider(RECAPTCHA_KEY), isTokenAutoRefreshEnabled: true });
-    return ai.getGenerativeModel(ai.getAI(own, { backend: new ai.GoogleAIBackend() }), { model: MODEL });
+    /* Long thinking ran past the server deadline (503), so keep it short. */
+    return ai.getGenerativeModel(ai.getAI(own, { backend: new ai.GoogleAIBackend() }),
+      { model: MODEL, generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } } }, { timeout: 600000 });
   };
   const part = blob => new Promise((ok, no) => {
     const r = new FileReader();
@@ -29,10 +31,14 @@ function geminiAI() {
     r.onerror = () => no(r.error);
     r.readAsDataURL(blob);
   });
-  const run = async (prompt, { images }) => {
+  const run = async (prompt, { images, onText }) => {
     model ??= load().catch(e => { model = null; throw e; });
-    const { response } = await (await model).generateContent([prompt, ...await Promise.all(images.map(part))]);
-    return { text: response.text(), truncated: response.candidates?.[0]?.finishReason === 'MAX_TOKENS' };
+    /* streamed: the reply arrives piece by piece instead of in one long wait */
+    const result = await (await model).generateContentStream([prompt, ...await Promise.all(images.map(part))]);
+    let text = '';
+    for await (const chunk of result.stream) { text += chunk.text(); onText?.(text); }
+    const response = await result.response;
+    return { text, truncated: response.candidates?.[0]?.finishReason === 'MAX_TOKENS' };
   };
   run.limits = async () => ({ images: { maxCount: 8 } });
   return run;
