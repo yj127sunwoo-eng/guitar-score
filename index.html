@@ -630,9 +630,9 @@ let ai = null;
 const PROMPT = `These images are pages of a classical guitar score, in order. Transcribe them into ABC notation.
 Rules: reply with ABC text only, no explanation or code fence. Start with X:1, M:, L:1/16, Q: if a tempo is printed, then "%%score (1 2)", "V:1 clef=treble-8 stem=up", "V:2 clef=treble-8 stem=down", K:.
 Upper voice in [V:1], bass voice in [V:2], one measure per line pair, with a "% measure number" comment. Keep left-hand fingerings as !0! to !4! before the note, string numbers as "^①" to "^⑥", barre marks as "^text", slurs as ( ) and ties as -. Use x for rests that are not printed.
-Every measure must add up to the time signature. Do not invent measures. After an unclear measure add a comment line "% 확인 필요".`;
+Beam notes exactly as printed (write beamed notes with no space between them, unbeamed notes with a space) and keep grace notes as {..}. Every measure must add up to the time signature. Do not invent measures. After an unclear measure add a comment line "% 확인 필요".`;
 const REVIEW = `The attached images are the original score. The draft ABC transcription at the end of this message may contain mistakes.
-Proofread it against the images measure by measure: number of measures, key and time signature, every pitch with its accidental and octave, durations and rests, which voice each note belongs to, chords, repeat signs and endings, ties, slurs, fingerings, string numbers and barre marks. Make every measure add up to the time signature.
+Proofread it against the images measure by measure: number of measures, key and time signature, every pitch with its accidental and octave, durations and rests, which voice each note belongs to, chords, repeat signs and endings, ties, slurs, beaming, grace notes, fingerings, string numbers and barre marks. Make every measure add up to the time signature.
 Change only what differs from the images. Reply with the whole corrected ABC text only, no explanation or code fence.
 Draft:
 `;
