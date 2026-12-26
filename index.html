@@ -102,6 +102,7 @@ label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
   <div class="row tools">
     <input id="search" type="search" placeholder="곡 제목, 작곡가 검색" aria-label="곡 검색">
     <button id="favOnly" aria-pressed="false">즐겨찾기만</button>
+    <button id="backup" disabled>전체 백업</button>
   </div>
   <div class="row" id="books"></div>
   <p id="status" role="status">악보집을 여는 중입니다.</p>
@@ -265,6 +266,46 @@ function render() {
   }));
   $('status').textContent = !songs.length ? '아직 악보가 없습니다. "악보 추가"를 눌러 첫 곡을 사진이나 PDF로 넣어 보세요.'
     : !shown.length ? '조건에 맞는 곡이 없습니다.' : songs.length + '곡';
+}
+
+/* ---------- backup ---------- */
+/* One file with every song and its original photos. Only reads: nothing stored is changed. */
+let local = null;
+const dataUrl = blob => new Promise((ok, no) => {
+  const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob);
+});
+async function backup() {
+  const say = t => $('status').textContent = t;
+  $('backup').disabled = true;
+  try {
+    const list = songs.map(s => ({ song: s, read: async id => store.url(id) && (await fetch(store.url(id))).blob() }));
+    /* songs that exist only in this browser (never copied to the account) go in as well */
+    if (local && store !== local) for (const s of await local.all())
+      if (!songs.some(x => x.id === s.id)) list.push({ song: s, read: id => local.file(id) });
+    const out = [];
+    let photos = 0;
+    const missing = [];
+    for (const [i, { song, read }] of list.entries()) {
+      say('백업 만드는 중 ' + (i + 1) + '/' + list.length);
+      const pages = [];
+      for (const id of song.pages) {
+        const blob = await Promise.resolve(read(id)).catch(() => null);
+        if (blob) { pages.push(await dataUrl(blob)); photos++; }
+        else if (!missing.includes(song.title)) missing.push(song.title);
+      }
+      out.push({ ...song, pages });
+    }
+    const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+    const file = new Blob([JSON.stringify({ app: 'guitar-score', backup: 1, date: now.toISOString(), songs: out })], { type: 'application/json' });
+    const a = el('a', { href: URL.createObjectURL(file), download: '기타악보-백업-' + day + '.json' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say((missing.length ? '주의: 사진을 다 담지 못한 곡이 있습니다 (' + missing.join(', ') + '). 인터넷을 확인하고 다시 눌러 주세요. ' : '')
+      + out.length + '곡, 사진 ' + photos + '장을 백업 파일로 내려받았습니다.');
+  } catch (e) {
+    say('백업하지 못했습니다. 저장된 곡은 그대로입니다. (' + (e.code || e.message || e.name) + ')');
+  }
+  $('backup').disabled = false;
 }
 
 /* ---------- image cleanup ---------- */
@@ -716,6 +757,7 @@ function appIcon() {
 
 /* ---------- events ---------- */
 $('addBtn').onclick = () => openEditor();
+$('backup').onclick = backup;
 $('cancelBtn').onclick = () => $('editor').close();
 $('editor').oncancel = e => { if (busy) e.preventDefault(); };
 $('saveBtn').onclick = save;
@@ -758,7 +800,7 @@ function follow(next, note) {
   store = next; songs = [];
   next.watch(list => {
     if (store !== next) return;
-    songs = list; render(); $('addBtn').disabled = false;
+    songs = list; render(); $('addBtn').disabled = false; $('backup').disabled = !list.length;
     $('status').textContent += note;
   }, () => $('status').textContent = '악보 목록을 불러오지 못했습니다. 허용된 구글 계정인지 확인해 주세요.');
 }
@@ -766,7 +808,8 @@ function follow(next, note) {
   try {
     const claude = await cloudStore();
     if (claude) return follow(claude, '');
-    const local = await localStore(), gemini = geminiAI();
+    const gemini = geminiAI();
+    local = await localStore();
     watchLogin(async user => {
       ai = user ? gemini : null; $('convert').hidden = $('recheck').hidden = !user; /* photo to notes needs sign-in */
       if (!user) return follow(local, ' (이 기기의 브라우저에만 저장됩니다)');
