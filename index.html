@@ -125,6 +125,7 @@ label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
   <label for="memo">연습 메모</label><textarea id="memo" rows="3"></textarea>
   <div class="row" style="margin-top:12px">
     <button id="convert" hidden>AI로 전자악보 변환</button>
+      <button id="recheck" hidden>AI 재검토</button>
     <button id="preview">전자악보 미리보기</button>
   </div>
   <label for="abc">전자악보 내용 (ABC 표기, 틀린 음은 여기서 고칩니다)</label><textarea id="abc" rows="8" spellcheck="false"></textarea>
@@ -412,12 +413,13 @@ function tidied(img, id) {
   const src = img.src;
   if (!tidy.has(src)) tidy.set(src, (async () => {
     const full = new Image(); full.src = src; await full.decode();
-    const c = crop(despeckle(straighten(flatten(fit(full, full.naturalWidth, full.naturalHeight, 2200)))));
+    const c = spruce(full, full.naturalWidth, full.naturalHeight);
     return URL.createObjectURL(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .92)));
   })().catch(() => { tidy.delete(src); return src; }));
   tidy.get(src).then(u => img.src = u);
   return img;
 }
+const spruce = (img, w, h) => crop(despeckle(straighten(flatten(fit(img, w, h, 2200)))));
 /* Turn the page so the staff lines are level: the angle whose row totals are the most uneven. */
 function straighten(src) {
   const small = fit(src, src.width, src.height, 700), { width: w, height: h } = small;
@@ -634,14 +636,15 @@ Proofread it against the images measure by measure: number of measures, key and 
 Change only what differs from the images. Reply with the whole corrected ABC text only, no explanation or code fence.
 Draft:
 `;
-async function convert() {
+async function convert(reviewOnly) {
+  if (reviewOnly && !$('abc').value.trim()) return $('edMsg').textContent = '검토할 전자악보 내용이 없습니다. 먼저 AI로 전자악보 변환을 눌러 주세요.';
   const blob = c => new Promise(ok => c.toBlob(ok, 'image/jpeg', .9));
-  setBusy(true); $('convert').disabled = true; $('edMsg').textContent = '악보를 읽는 중입니다. 몇 분 걸릴 수 있습니다.';
+  setBusy(true); $('convert').disabled = $('recheck').disabled = true; $('edMsg').textContent = reviewOnly ? '사진을 정비해 원본과 대조하는 중입니다. 몇 분 걸릴 수 있습니다.' : '악보를 읽는 중입니다. 몇 분 걸릴 수 있습니다.';
   $('edMsg').scrollIntoView({ block: 'nearest' });
   try {
     const pages = editing ? await Promise.all(editing.pages.map(async id => {
-      const img = new Image(); img.src = store.url(id); await img.decode(); return fit(img, img.naturalWidth, img.naturalHeight);
-    })) : drafts.map(d => d.out);
+      const img = new Image(); img.src = store.url(id); await img.decode(); return spruce(img, img.naturalWidth, img.naturalHeight);
+    })) : drafts.map(d => spruce(d.out, d.out.width, d.out.height));
     if (!pages.length) throw new Error('사진이 없습니다');
     const { images } = await ai.limits();
     const max = images?.maxCount || images?.max || 4;
@@ -650,28 +653,29 @@ async function convert() {
     const ask = (prompt, step) => ai(prompt, { images: sent, modelTier: 'complex', cache: false,
       onText: t => $('edMsg').textContent = step + ' (' + t.length + '자)' });
     const clean = t => t.replace(/^```.*$/gm, '').trim();
-    const r = await ask(PROMPT, '1/2 악보를 받아 적는 중입니다.');
-    $('abc').value = clean(r.text);
+    const r = reviewOnly ? { text: $('abc').value } : await ask(PROMPT, '1/2 악보를 받아 적는 중입니다.');
+    if (!reviewOnly) $('abc').value = clean(r.text);
     let note = '';
     if (!r.truncated) { /* second pass: proofread the draft against the pictures; keep the draft if that fails */
-      $('edMsg').textContent = '2/2 원본과 대조해 다시 검토하는 중입니다.';
+      if (!reviewOnly) $('edMsg').textContent = '2/2 원본과 대조해 다시 검토하는 중입니다.';
       try {
-        const v = await ask(REVIEW + $('abc').value, '2/2 원본과 대조해 고치는 중입니다.');
+        const v = await ask(REVIEW + $('abc').value, (reviewOnly ? '' : '2/2 ') + '원본과 대조해 고치는 중입니다.');
         if (v.truncated || !/^X:/m.test(v.text) || !/^K:/m.test(v.text)) throw new Error('incomplete');
         $('abc').value = clean(v.text);
         note = '원본과 한 번 더 대조했습니다. ';
-      } catch { note = '재검토는 하지 못해 처음 결과를 넣었습니다. '; }
+      } catch (e) { if (reviewOnly) throw e; note = '재검토는 하지 못해 처음 결과를 넣었습니다. '; }
     }
-    $('edMsg').textContent = (r.truncated ? '결과가 길어 뒷부분이 잘렸습니다. 장 수를 줄여 다시 해 보세요. ' : '') + note + '변환했습니다. 미리보기로 원본과 비교한 뒤 저장해 주세요.';
+    $('edMsg').textContent = (r.truncated ? '결과가 길어 뒷부분이 잘렸습니다. 장 수를 줄여 다시 해 보세요. ' : '') + note + (reviewOnly ? '' : '변환했습니다. ') + '미리보기로 원본과 비교한 뒤 저장해 주세요.';
   } catch (e) {
-    $('edMsg').textContent = '변환하지 못했습니다. 잠시 후 다시 눌러 주세요. (' + (e.message || e.code) + ')';
+    $('edMsg').textContent = (reviewOnly ? '재검토하지 못했습니다. 내용은 그대로입니다. ' : '변환하지 못했습니다. ') + '잠시 후 다시 눌러 주세요. (' + (e.message || e.code) + ')';
   }
-  setBusy(false); $('convert').disabled = false;
+  setBusy(false); $('convert').disabled = $('recheck').disabled = false;
 }
-$('convert').onclick = convert;
+$('convert').onclick = () => convert(false);
+$('recheck').onclick = () => convert(true);
 (async () => {
   const s = window.claude?.use && await window.claude.use('sample');
-  if (s && (await s.limits()).images) { ai = s; $('convert').hidden = false; }
+  if (s && (await s.limits()).images) { ai = s; $('convert').hidden = $('recheck').hidden = false; }
 })();
 
 /* ---------- desktop app ---------- */
@@ -754,7 +758,7 @@ function follow(next, note) {
     if (claude) return follow(claude, '');
     const local = await localStore(), gemini = geminiAI();
     watchLogin(async user => {
-      ai = user ? gemini : null; $('convert').hidden = !user; /* photo to notes needs sign-in */
+      ai = user ? gemini : null; $('convert').hidden = $('recheck').hidden = !user; /* photo to notes needs sign-in */
       if (!user) return follow(local, ' (이 기기의 브라우저에만 저장됩니다)');
       const cloud = firebaseStore(user.uid);
       follow(cloud, ' (구글 계정에 저장됩니다)');
