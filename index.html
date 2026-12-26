@@ -142,6 +142,7 @@ label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
     <span id="pno"></span>
     <button id="prev">이전</button><button id="next">다음</button>
     <button id="wide" aria-pressed="false">폭 맞춤</button>
+    <button id="tidy" aria-pressed="true">깨끗하게</button>
     <input id="bpm" type="number" min="30" max="240" value="72" aria-label="빠르기 BPM">
     <button id="metro" aria-pressed="false">메트로놈</button><span id="beat"></span>
     <button id="hide">메뉴 숨김</button>
@@ -403,6 +404,60 @@ async function removeSong() {
   setBusy(false);
 }
 
+/* Cleaned copy of a stored photo, made for display only: the stored photo is never written. */
+const tidy = new Map();
+const tidyOn = () => $('tidy').getAttribute('aria-pressed') === 'true';
+function tidied(img, id) {
+  if (!tidyOn()) return img;
+  const src = img.src;
+  if (!tidy.has(src)) tidy.set(src, (async () => {
+    const full = new Image(); full.src = src; await full.decode();
+    const c = crop(despeckle(straighten(flatten(fit(full, full.naturalWidth, full.naturalHeight, 2200)))));
+    return URL.createObjectURL(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .92)));
+  })().catch(() => { tidy.delete(src); return src; }));
+  tidy.get(src).then(u => img.src = u);
+  return img;
+}
+/* Turn the page so the staff lines are level: the angle whose row totals are the most uneven. */
+function straighten(src) {
+  const small = fit(src, src.width, src.height, 700), { width: w, height: h } = small;
+  const d = small.getContext('2d').getImageData(0, 0, w, h).data, ink = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4] < 160) ink.push(x - w / 2, y - h / 2);
+  if (ink.length < 400) return src;
+  const score = deg => {
+    const t = Math.tan(deg * Math.PI / 180), rows = new Float64Array(h * 2);
+    for (let i = 0; i < ink.length; i += 2) rows[Math.round(ink[i + 1] - ink[i] * t) + h]++;
+    return rows.reduce((a, n) => a + n * n, 0);
+  };
+  let best = 0, top = score(0);
+  for (let deg = -5; deg <= 5; deg += .2) { const v = score(deg); if (v > top) { top = v; best = deg; } }
+  if (Math.abs(best) < .3) return src;
+  const out = canvas(src.width, src.height), x = out.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, out.width, out.height);
+  x.translate(out.width / 2, out.height / 2); x.rotate(-best * Math.PI / 180); x.drawImage(src, -src.width / 2, -src.height / 2);
+  return out;
+}
+/* Darken faint strokes and wipe specks of a few pixels (smaller than a staccato or augmentation dot). */
+function despeckle(c) {
+  const { width: w, height: h } = c, x = c.getContext('2d'), img = x.getImageData(0, 0, w, h), d = img.data;
+  const seen = new Uint8Array(w * h), dark = i => d[i * 4] < 200, limit = Math.max(3, Math.round(w * h / 6e5));
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i] || !dark(i)) continue;
+    const blob = [i]; seen[i] = 1;
+    for (let k = 0; k < blob.length && blob.length <= limit; k++) {
+      const p = blob[k], px = p % w;
+      for (const q of [p - w - 1, p - w, p - w + 1, p - 1, p + 1, p + w - 1, p + w, p + w + 1]) {
+        if (q < 0 || q >= w * h || Math.abs(q % w - px) > 1 || seen[q] || !dark(q)) continue;
+        seen[q] = 1; blob.push(q);
+      }
+    }
+    if (blob.length <= limit) for (const p of blob) d[p * 4] = d[p * 4 + 1] = d[p * 4 + 2] = 255;
+  }
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 255 * (d[i] / 255) ** 1.6;
+  x.putImageData(img, 0, 0);
+  return c;
+}
+
 /* ---------- player ---------- */
 let current = null, page = 0, wake = null;
 const spread = () => !$('stage').classList.contains('wide') && innerWidth > innerHeight && innerWidth > 900 ? 2 : 1;
@@ -410,7 +465,7 @@ function show() {
   const n = spread();
   page = Math.max(0, Math.min(page, current.pages.length - 1));
   $('stage').classList.toggle('two', n === 2);
-  $('stage').replaceChildren(...current.pages.slice(page, page + n).map((p, i) => el('img', { src: store.url(p), alt: (page + i + 1) + '번째 장' })));
+  $('stage').replaceChildren(...current.pages.slice(page, page + n).map((p, i) => tidied(el('img', { src: store.url(p), alt: (page + i + 1) + '번째 장' }), p)));
   $('stage').scrollTop = 0;
   $('pno').textContent = (page + 1) + (n === 2 && page + 1 < current.pages.length ? '-' + (page + 2) : '') + ' / ' + current.pages.length;
   $('prev').disabled = page === 0; $('next').disabled = page + n >= current.pages.length;
@@ -658,6 +713,7 @@ $('favOnly').onclick = () => { favOnly = !favOnly; $('favOnly').setAttribute('ar
 $('close').onclick = closePlayer;
 $('prev').onclick = () => turn(-1);
 $('next').onclick = () => turn(1);
+$('tidy').onclick = () => { $('tidy').setAttribute('aria-pressed', !tidyOn()); show(); };
 $('metro').onclick = () => timer ? stopMetro() : startMetro();
 $('bpm').onchange = () => timer && startMetro();
 $('hide').onclick = () => $('player').classList.add('clean');
